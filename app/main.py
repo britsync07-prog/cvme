@@ -34,7 +34,7 @@ from .config import settings, update_settings
 from .db import Base, SessionLocal, engine
 from .entitlements import require_candidate_slot, require_feature, require_send_slot, status_for
 from .models import AIProviderConfig, AuditEvent, AuditLog, BillingEvent, Campaign, Candidate, CompanyContact, Coupon, EmailAccount, EmailVerificationToken, Invoice, Job, JobSearch, Notification, OutreachJob, PasswordResetToken, Payment, Plan, SavedJob, SessionToken, Subscription, SupportTicket, Suppression, UsageRecord, User, Workspace, WorkspaceMembership
-from .jobs import JobQuery, ProviderStatus, aggregate_search, find_public_company_contacts, providers
+from .jobs import JOB_SEARCH_COUNTRIES, JobQuery, ProviderStatus, aggregate_search, find_public_company_contacts, providers
 from .ops import enqueue_job, kill_switch_enabled, mark_job, set_setting, setting_value
 from .security import decrypt_secret, encrypt_secret, hash_password, new_token, token_hash, utc_now, verify_password
 from .tenancy import backfill_legacy_rows, current_workspace, ensure_default_plans, ensure_default_workspace, require_owned, workspace_filter
@@ -1341,6 +1341,7 @@ def dashboard(request: Request, tab: str = "applications", page: int = 1, status
                 "jobs": jobs,
                 "saved_jobs": saved_jobs,
                 "job_searches": job_searches,
+                "job_search_countries": JOB_SEARCH_COUNTRIES,
                 "announcement": announcement,
                 "application_statuses": application_statuses,
                 "status_filter": status_filter,

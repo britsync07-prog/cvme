@@ -39,15 +39,54 @@ NON_EMPLOYER_DOMAINS = {
     "youtube.com", "tiktok.com", "crunchbase.com", "pitchbook.com", "yelp.com",
     "dnb.com", "zoominfo.com", "glassdoor.co.uk",
 }
+# Search locations are deliberately broader than any single provider.  Providers
+# that do not cover a selected country return no results; they must not make the
+# whole worldwide search fail.  These are locations, not a claim that every role
+# offers visa sponsorship or a work permit.
+JOB_SEARCH_COUNTRIES = (
+    ("Europe", (
+        ("Austria", "AT"), ("Belgium", "BE"), ("Bulgaria", "BG"), ("Croatia", "HR"),
+        ("Cyprus", "CY"), ("Czechia", "CZ"), ("Denmark", "DK"), ("Estonia", "EE"),
+        ("Finland", "FI"), ("France", "FR"), ("Germany", "DE"), ("Greece", "GR"),
+        ("Hungary", "HU"), ("Iceland", "IS"), ("Ireland", "IE"), ("Italy", "IT"),
+        ("Latvia", "LV"), ("Lithuania", "LT"), ("Luxembourg", "LU"), ("Malta", "MT"),
+        ("Netherlands", "NL"), ("Norway", "NO"), ("Poland", "PL"), ("Portugal", "PT"),
+        ("Romania", "RO"), ("Russia (including Siberia)", "RU"), ("Slovakia", "SK"),
+        ("Slovenia", "SI"), ("Spain", "ES"), ("Sweden", "SE"), ("Switzerland", "CH"),
+        ("Turkey", "TR"), ("Ukraine", "UA"), ("United Kingdom", "GB"),
+    )),
+    ("Americas", (
+        ("Argentina", "AR"), ("Brazil", "BR"), ("Canada", "CA"), ("Chile", "CL"),
+        ("Colombia", "CO"), ("Costa Rica", "CR"), ("Mexico", "MX"), ("Panama", "PA"),
+        ("Peru", "PE"), ("United States", "US"), ("Uruguay", "UY"),
+    )),
+    ("Asia-Pacific", (
+        ("Australia", "AU"), ("Bangladesh", "BD"), ("Hong Kong", "HK"), ("India", "IN"),
+        ("Indonesia", "ID"), ("Japan", "JP"), ("Malaysia", "MY"), ("New Zealand", "NZ"),
+        ("Philippines", "PH"), ("Singapore", "SG"), ("South Korea", "KR"), ("Thailand", "TH"),
+        ("Vietnam", "VN"),
+    )),
+    ("Middle East", (
+        ("Bahrain", "BH"), ("Israel", "IL"), ("Kuwait", "KW"), ("Oman", "OM"),
+        ("Qatar", "QA"), ("Saudi Arabia", "SA"), ("United Arab Emirates", "AE"),
+    )),
+    ("Africa", (
+        ("Egypt", "EG"), ("Kenya", "KE"), ("Mauritius", "MU"), ("Morocco", "MA"),
+        ("Nigeria", "NG"), ("Rwanda", "RW"), ("Seychelles", "SC"), ("South Africa", "ZA"),
+        ("Tunisia", "TN"),
+    )),
+)
 COUNTRY_ALIASES = {
-    "uk": "GB", "united kingdom": "GB", "great britain": "GB", "england": "GB",
-    "usa": "US", "us": "US", "united states": "US", "united states of america": "US",
-    "canada": "CA", "australia": "AU", "germany": "DE", "deutschland": "DE",
-    "france": "FR", "netherlands": "NL", "bangladesh": "BD", "india": "IN",
-    "ireland": "IE", "spain": "ES", "italy": "IT", "portugal": "PT",
-    "poland": "PL", "sweden": "SE", "norway": "NO", "denmark": "DK",
-    "finland": "FI", "japan": "JP", "singapore": "SG", "new zealand": "NZ",
+    name.casefold().replace(" (including siberia)", ""): code
+    for _, countries in JOB_SEARCH_COUNTRIES
+    for name, code in countries
 }
+COUNTRY_ALIASES.update({
+    "uk": "GB", "great britain": "GB", "england": "GB",
+    "usa": "US", "us": "US", "united states of america": "US",
+    "deutschland": "DE", "holland": "NL", "russia": "RU", "siberia": "RU",
+    "south korea": "KR", "korea": "KR", "uae": "AE", "dubai": "AE",
+})
 ROLE_CONTACTS = ("careers", "jobs", "recruitment", "recruiting", "hr", "talent", "hiring", "people")
 GENERIC_CONTACTS = {"info", "hello", "contact"}
 _cache: dict[str, tuple[float, list["NormalizedJob"]]] = {}

@@ -34,6 +34,21 @@ def test_country_normalization():
     assert jobs.normalize_country("United Kingdom") == "GB"
     assert jobs.normalize_country("Berlin, Germany") == "DE"
     assert jobs.normalize_country("bd") == "BD"
+    assert jobs.normalize_country("Seychelles") == "SC"
+    assert jobs.normalize_country("Sweden") == "SE"
+    assert jobs.normalize_country("Siberia") == "RU"
+    assert jobs.normalize_country("Russia (including Siberia)") == "RU"
+
+
+def test_dashboard_offers_worldwide_country_search():
+    with TestClient(main.app, base_url="http://localhost") as client:
+        response = client.get("/?tab=jobs")
+
+    assert response.status_code == 200
+    assert 'list="job-search-countries"' in response.text
+    assert 'value="Sweden"' in response.text
+    assert 'value="Seychelles"' in response.text
+    assert 'value="Russia (including Siberia)"' in response.text
 
 
 def test_deduplicate_prefers_employer_apply_link():

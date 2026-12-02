@@ -36,6 +36,7 @@ def test_country_normalization():
     assert jobs.normalize_country("bd") == "BD"
     assert jobs.normalize_country("Seychelles") == "SC"
     assert jobs.normalize_country("Sweden") == "SE"
+    assert jobs.normalize_country("Liechtenstein") == "LI"
     assert jobs.normalize_country("Siberia") == "RU"
     assert jobs.normalize_country("Russia (including Siberia)") == "RU"
 
@@ -47,8 +48,57 @@ def test_dashboard_offers_worldwide_country_search():
     assert response.status_code == 200
     assert 'list="job-search-countries"' in response.text
     assert 'value="Sweden"' in response.text
+    assert 'value="Liechtenstein"' in response.text
     assert 'value="Seychelles"' in response.text
     assert 'value="Russia (including Siberia)"' in response.text
+
+
+def test_eures_provider_normalizes_public_portal_response(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def json(self):
+            return {
+                "jvs": [{
+                    "id": "MTAwMDEtMTAwMTEzOTMxMS1TIDE=",
+                    "title": "Software Engineer",
+                    "description": "<p>Build systems remotely.</p>",
+                    "creationDate": 1739403609000,
+                    "locationMap": {"EL": ["EL30"]},
+                    "positionScheduleCodes": ["FULL_TIME"],
+                    "employer": {"name": "Example GmbH", "website": "jobs.example.org"},
+                }],
+            }
+
+    async def fake_request(self, client, method, url, **kwargs):
+        captured.update(method=method, url=url, payload=kwargs["json"])
+        return FakeResponse()
+
+    monkeypatch.setattr(jobs.EuresProvider, "_request", fake_request)
+    results = asyncio.run(jobs.EuresProvider().search(jobs.JobQuery(keywords="software engineer", country="Greece")))
+
+    assert captured["method"] == "POST"
+    assert captured["url"] == jobs.EURES_SEARCH_URL
+    assert captured["payload"]["locationCodes"] == ["el"]
+    assert captured["payload"]["keywords"] == [{"keyword": "software engineer", "specificSearchCode": "EVERYWHERE"}]
+    assert len(results) == 1
+    assert results[0].source == "eures"
+    assert results[0].country_code == "GR"
+    assert results[0].company_website == "https://jobs.example.org"
+    assert results[0].apply_url.startswith("https://europa.eu/eures/portal/jv-se/jv-details/")
+    assert results[0].posted_at.year == 2025
+
+
+def test_eures_skips_country_outside_its_coverage(monkeypatch):
+    async def should_not_request(*args, **kwargs):
+        raise AssertionError("unsupported country should not call EURES")
+
+    monkeypatch.setattr(jobs.EuresProvider, "_request", should_not_request)
+    assert asyncio.run(jobs.EuresProvider().search(jobs.JobQuery(keywords="nurse", country="Seychelles"))) == []
+
+
+def test_eures_is_registered_provider():
+    assert any(provider.name == "eures" for provider in jobs.providers())
 
 
 def test_deduplicate_prefers_employer_apply_link():

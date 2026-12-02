@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     enable_remotive: bool = True
     enable_arbeitnow: bool = True
     enable_jobicy: bool = True
+    # EURES exposes a public portal endpoint, not a stable published API.
+    # Keep off until its search endpoint is healthy in the deployment region.
+    enable_eures: bool = False
     # The former public endpoint now returns 404; leave off until a valid
     # registered API integration is configured.
     enable_the_muse: bool = False

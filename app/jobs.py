@@ -12,12 +12,13 @@ import logging
 import os
 import re
 import time
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import parseaddr
 from typing import Any
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import httpx
 
@@ -49,7 +50,7 @@ JOB_SEARCH_COUNTRIES = (
         ("Cyprus", "CY"), ("Czechia", "CZ"), ("Denmark", "DK"), ("Estonia", "EE"),
         ("Finland", "FI"), ("France", "FR"), ("Germany", "DE"), ("Greece", "GR"),
         ("Hungary", "HU"), ("Iceland", "IS"), ("Ireland", "IE"), ("Italy", "IT"),
-        ("Latvia", "LV"), ("Lithuania", "LT"), ("Luxembourg", "LU"), ("Malta", "MT"),
+        ("Latvia", "LV"), ("Liechtenstein", "LI"), ("Lithuania", "LT"), ("Luxembourg", "LU"), ("Malta", "MT"),
         ("Netherlands", "NL"), ("Norway", "NO"), ("Poland", "PL"), ("Portugal", "PT"),
         ("Romania", "RO"), ("Russia (including Siberia)", "RU"), ("Slovakia", "SK"),
         ("Slovenia", "SI"), ("Spain", "ES"), ("Sweden", "SE"), ("Switzerland", "CH"),
@@ -87,6 +88,22 @@ COUNTRY_ALIASES.update({
     "deutschland": "DE", "holland": "NL", "russia": "RU", "siberia": "RU",
     "south korea": "KR", "korea": "KR", "uae": "AE", "dubai": "AE",
 })
+COUNTRY_NAMES = {
+    code: name
+    for _, countries in JOB_SEARCH_COUNTRIES
+    for name, code in countries
+}
+EURES_SEARCH_URL = "https://europa.eu/eures/api/jv-searchengine/public/jv-search/search"
+EURES_DETAIL_URL = "https://europa.eu/eures/portal/jv-se/jv-details/{vacancy_id}?lang=en"
+# EURES uses NUTS country identifiers.  Greece is EL in EURES, while the app
+# keeps ISO alpha-2 country codes internally.
+EURES_COUNTRIES = frozenset({
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "EL", "HU", "IS",
+    "IE", "IT", "LV", "LI", "LT", "LU", "MT", "NL", "NO", "PL", "PT", "RO", "SK", "SI",
+    "ES", "SE", "CH",
+})
+EURES_QUERY_COUNTRY_CODES = {"GR": "EL"}
+EURES_RESPONSE_COUNTRY_CODES = {"EL": "GR"}
 ROLE_CONTACTS = ("careers", "jobs", "recruitment", "recruiting", "hr", "talent", "hiring", "people")
 GENERIC_CONTACTS = {"info", "hello", "contact"}
 _cache: dict[str, tuple[float, list["NormalizedJob"]]] = {}
@@ -130,6 +147,13 @@ def parse_datetime(value: Any) -> datetime | None:
         return result.replace(tzinfo=timezone.utc) if result.tzinfo is None else result.astimezone(timezone.utc)
     except ValueError:
         return None
+
+
+def parse_eures_datetime(value: Any) -> datetime | None:
+    """EURES search timestamps are Unix milliseconds; other values stay compatible."""
+    if isinstance(value, (int, float)):
+        return parse_datetime(value / 1000)
+    return parse_datetime(value)
 
 
 def canonical_url(url: str | None) -> str:
@@ -376,6 +400,99 @@ class JobicyProvider(JobProvider):
         return [job for job in result if _matches_query(job, query) and query.keywords.casefold() in f"{job.title} {job.description}".casefold()]
 
 
+class EuresProvider(JobProvider):
+    """EURES public-portal adapter, isolated behind an environment switch."""
+
+    name = "eures"
+    enabled_setting = "enable_eures"
+    min_interval_seconds = 1.0
+
+    async def search(self, query: JobQuery) -> list[NormalizedJob]:
+        country = query.normalized_country()
+        eures_country = EURES_QUERY_COUNTRY_CODES.get(country or "", country)
+        if eures_country and eures_country not in EURES_COUNTRIES:
+            return []
+
+        payload: dict[str, Any] = {
+            "resultsPerPage": min(max(query.page_size, 1), 100),
+            "page": max(query.page, 1),
+            "sortSearch": "MOST_RECENT",
+            "keywords": ([{"keyword": query.keywords, "specificSearchCode": "EVERYWHERE"}] if query.keywords else []),
+            "publicationPeriod": None,
+            "occupationUris": [],
+            "skillUris": [],
+            "requiredExperienceCodes": [],
+            "positionScheduleCodes": [],
+            "sectorCodes": [],
+            "educationAndQualificationLevelCodes": [],
+            "positionOfferingCodes": [],
+            "locationCodes": [eures_country.lower()] if eures_country else [],
+            "euresFlagCodes": [],
+            "otherBenefitsCodes": [],
+            "requiredLanguages": [],
+            "minNumberPost": None,
+            "sessionId": f"tailorjobhunt-{uuid.uuid4().hex}",
+            "requestLanguage": "en",
+        }
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json"}
+        async with httpx.AsyncClient(timeout=settings.job_provider_timeout_seconds, headers=headers) as client:
+            data = (await self._request(client, "POST", EURES_SEARCH_URL, json=payload)).json()
+
+        rows = data.get("jvs", []) if isinstance(data, dict) else []
+        result: list[NormalizedJob] = []
+        for item in rows if isinstance(rows, list) else []:
+            if not isinstance(item, dict):
+                continue
+            vacancy_id = str(item.get("id") or "")
+            if not vacancy_id:
+                continue
+            title = str(item.get("title") or "Untitled job")
+            description = clean_html(item.get("description"))
+            employer = item.get("employer") if isinstance(item.get("employer"), dict) else {}
+            company = str(employer.get("name") or item.get("employerName") or "Unknown company")
+            website = str(employer.get("website") or "").strip()
+            if website and not urlparse(website).scheme:
+                website = f"https://{website}"
+            location_map = item.get("locationMap") if isinstance(item.get("locationMap"), dict) else {}
+            locations: list[str] = []
+            country_code = country
+            for raw_country, regions in location_map.items():
+                raw_code = str(raw_country).upper()
+                internal_code = EURES_RESPONSE_COUNTRY_CODES.get(raw_code, raw_code)
+                country_code = country_code or internal_code
+                region_codes = ", ".join(str(region) for region in regions) if isinstance(regions, list) else ""
+                label = COUNTRY_NAMES.get(internal_code, internal_code)
+                locations.append(f"{label} ({region_codes})" if region_codes else label)
+            location_text = "; ".join(locations) or (COUNTRY_NAMES.get(country or "", country) if country else None)
+            schedule_codes = item.get("positionScheduleCodes")
+            job_type = ", ".join(str(code) for code in schedule_codes) if isinstance(schedule_codes, list) else None
+            apply_url = EURES_DETAIL_URL.format(vacancy_id=quote(vacancy_id, safe=""))
+            result.append(NormalizedJob(
+                id=job_hash(self.name, vacancy_id, apply_url, title, company, None),
+                source=self.name,
+                source_job_id=vacancy_id,
+                title=title,
+                company_name=company,
+                company_website=canonical_url(website) or None,
+                location_text=location_text,
+                country_code=country_code,
+                city=None,
+                is_remote="remote" in f"{title} {description}".casefold(),
+                job_type=job_type,
+                category=classify_category(title, description),
+                salary_min=None,
+                salary_max=None,
+                salary_currency=None,
+                description=description,
+                apply_url=canonical_url(apply_url),
+                posted_at=parse_eures_datetime(item.get("lastModificationDate") or item.get("creationDate")),
+                fetched_at=utc_now(),
+                raw=item,
+                sources=[self.name],
+            ))
+        return [job for job in result if _matches_query(job, query)]
+
+
 class MuseProvider(JobProvider):
     name = "the_muse"
     enabled_setting = "enable_the_muse"
@@ -486,7 +603,7 @@ class RemoteJobsReferenceProvider(JobProvider):
 
 
 def providers() -> list[JobProvider]:
-    return [HimalayasProvider(), RemotiveProvider(), ArbeitnowProvider(), JobicyProvider(), MuseProvider(), AdzunaProvider(), JoobleProvider(), JobSpyProvider(), RemoteJobsReferenceProvider()]
+    return [HimalayasProvider(), RemotiveProvider(), ArbeitnowProvider(), JobicyProvider(), EuresProvider(), MuseProvider(), AdzunaProvider(), JoobleProvider(), JobSpyProvider(), RemoteJobsReferenceProvider()]
 
 
 def _dedupe(items: list[NormalizedJob]) -> list[NormalizedJob]:

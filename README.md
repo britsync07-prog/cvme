@@ -130,6 +130,7 @@ The **Jobs** dashboard tab searches enabled, published job APIs and stores norma
 | Remotive | Keyless | Public remote-jobs API; cache is required and the provider advises no more than 2 requests/minute / about 4 refreshes/day. |
 | Arbeitnow | Keyless | Public paginated board API; filters are applied client-side where the API has no corresponding parameter. |
 | Jobicy | Keyless | Public remote API returns a canonical Jobicy listing; direct ATS links require its commercial key. Keep source attribution and do not poll more than hourly. |
+| EURES | `ENABLE_EURES=true` after health check | European Job Mobility portal listing adapter for 31 covered European countries. It uses an unofficial, reverse-engineered public-portal endpoint, so it is disabled by default and one provider failure remains isolated. |
 | The Muse | Keyless; `THE_MUSE_API_KEY` optional | Public jobs API. |
 | Adzuna | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Official country-index search API; useful for on-site and non-IT roles. |
 | Jooble | `JOOBLE_API_KEY` | Official `POST /api/{key}` search. Free plan and country-key conditions are controlled by Jooble; their current help page states 100 requests/day per country key. |
